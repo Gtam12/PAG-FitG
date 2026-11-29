@@ -1,6 +1,7 @@
 package com.fitg.user.dto;
 
 import com.fitg.user.model.UserEntity;
+import lombok.Data;
 
 import java.time.Instant;
 import java.util.UUID;

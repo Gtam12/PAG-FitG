@@ -1,161 +1,202 @@
 # FitG — Implementation Tasks
 
 **How we work**
-1. One branch per task: `git checkout -b be-02-auth`.
-2. Implement until the **Done when** checks pass.
-3. Ask Claude: *"review BE-02"*. I'll review the diff against the acceptance criteria and the architecture.
-4. Fix, merge to `main`, tick the box, move on.
+1. One branch per task, e.g. `git checkout -b be-04-food`.
+2. Build **file by file**: Claude explains each file, you write it, say "done", Claude reviews it. Each file has a check command.
+3. When the task's **Done when** checks pass, ask Claude to "review BE-04" for the whole branch.
+4. Fix, merge to `master`, tick the box, move on.
 
-Sizes: **S** ≈ ½ day, **M** ≈ 1 day, **L** ≈ 2 days. Total ≈ 3 weeks part-time.
-Order matters: each phase builds on the previous one.
+**Schedule:** 10 working days × 6 hours, starting 2026-11-27. Hours in brackets are estimates at the file-by-file pace.
+
+| Day | Tasks | Hours | End-of-day check |
+|---|---|---|---|
+| 1 | BE-02 finish · BE-03 | 5.5 | Register, log in and call `/api/me` in Swagger; clean 400/401/409 errors |
+| 2 | BE-04 · BE-05 · BE-06 | 6 | The calorie and activity APIs work in Swagger |
+| 3 | BE-11 food search · BE-12 exercise library | 5.5 | Search "paneer tikka" in Swagger; exercises listed |
+| 4 | BE-13 strength workouts · OPS-01 CI | 5 | Save a full workout in one request; CI badge green |
+| 5 | MO-01 app shell · MO-02 food log | 6 | Log a meal from the simulator |
+| 6 | MO-07 food search UI · MO-03 Today screen | 5 | Search for a food and log it; Today shows calories in/out |
+| 7 | MO-08 strength logging UI | 5 | Log a full gym session from the app |
+| 8 | MO-04 dev build + HealthKit · BE-07 · MO-05 | 6.5 | Watch workouts appear in FitG |
+| 9 | BE-08 Strava OAuth (+ token encryption) · BE-09 import | 6 | Strava connected; activities imported |
+| 10 | MO-06 · OPS-02 deploy · DOC-01 · end-to-end demo | 6 | App works against the deployed backend |
+
+Day 8 (first Expo dev build) carries the most risk. If it overruns, the deploy on day 10 moves to v1.1, not the integrations.
 
 ---
 
 ## Phase 0 — Setup
 
-### [ ] SETUP-01 · Tooling & first run (S)
-- Install Docker Desktop (or OrbStack) and Xcode with an iOS Simulator.
-- `cd backend && ./gradlew bootRun`. Postgres should start through `compose.yaml`. **Expected:** startup fails at Flyway/JPA validation or comes up with no tables. That's fine, BE-01 fixes it.
-- `cd mobile && npx expo start` → press `i` → the app shows in the simulator.
-- `git init`, first commit of the scaffold.
-
-**Done when:** both apps start; `curl localhost:8080/actuator/health` responds (401 is OK, since security is on by default).
+### [x] SETUP-01 · Tooling & first run
+Docker Desktop, Postgres via `compose.yaml` (host port **5433**), backend on **8082**, Expo app in the simulator, git repo on GitHub.
 
 ---
 
 ## Phase 1 — Backend foundation
 
-### [ ] BE-01 · Initial schema with Flyway (S)
-- Create `db/migration/V1__users.sql` with the `users` table from ARCHITECTURE §4.
-- `User` entity in `user/` (UUID id, `@Column` names match the SQL).
-- Add `common/BaseEntity` with `createdAt`/`updatedAt` (`@CreationTimestamp`/`@UpdateTimestamp` or JPA auditing).
+### [x] BE-01 · Initial schema with Flyway
+`V1__users.sql`, `BaseEntity` (UUID id + `Instant` timestamps), `UserEntity`, `UserRepository`.
 
-**Done when:** the app boots, `ddl-auto=validate` passes, and `BackendApplicationTests` is green (it uses Testcontainers).
-**Architect notes:** never edit a migration that has run. Add `V2__...` instead. Use `timestamptz`, not `timestamp`.
+### [x] BE-02 · Auth: register / login / JWT
+- [x] `JwtProperties` (record, validated) · `JwtConfig` (key, encoder, decoder, BCrypt) · `SecurityConfig` (resource server, permit rules)
+- [x] DTOs: `RegisterRequest`, `LoginRequest`, `AuthResponse`
+- [x] `JwtService` · `AuthService` · exceptions · `AuthController` · `MeController` (GET) · minimal `GlobalExceptionHandler`
+- [x] MockMvc tests
 
-### [ ] BE-02 · Auth: register / login / JWT (L)
-- `config/SecurityConfig`: stateless, CSRF off, `permitAll` for `/api/auth/**`, `/actuator/health`, `/api/webhooks/**`, `/api/integrations/strava/callback`. Everything else authenticated. `.oauth2ResourceServer(o -> o.jwt(...))`.
-- `JwtEncoder`/`JwtDecoder` beans (Nimbus, HS256, secret from `fitg.jwt.secret`). Bind config with a `@ConfigurationProperties` record.
-- `AuthController`: `POST /api/auth/register` and `POST /api/auth/login` → `{ "token": "..." }`. Hash passwords with `BCryptPasswordEncoder`. JWT `sub` = user UUID.
-- A helper to get the current user id from the `Jwt` principal (`@AuthenticationPrincipal Jwt jwt`).
+**Done when:** register → login → `GET /api/me` with a Bearer token works, and returns 401 without one. Tests cover: register OK, duplicate email (any case) → 409, wrong password and unknown email → the same 401, invalid body → 400.
+**Architect notes:** no custom JWT filter (the resource server does it). `sub` = user UUID.
 
-**Done when:** register → login → `GET /api/me` with `Authorization: Bearer` returns the profile, and without the token returns 401. You have MockMvc tests for: register OK, duplicate email → 409, wrong password → 401.
-**Architect notes:** don't write a custom JWT filter. The resource server already does it. Use the same error message for unknown email and wrong password.
+### [x] BE-03 · Profile + error handling
+- `PATCH /api/me` (displayName, dailyCalorieGoal, timezone validated by `@ValidTimeZone` against IANA region IDs, so fixed offsets like `+05:30` are rejected).
+- `GlobalExceptionHandler` → `ProblemDetail` for 400 (with field errors), 404, 409.
 
-### [ ] BE-03 · Profile + error handling (S)
-- `GET /api/me`, `PATCH /api/me` (displayName, dailyCalorieGoal, timezone, validated with `ZoneId.of`).
-- `common/GlobalExceptionHandler` (`@RestControllerAdvice`) → `ProblemDetail` for validation errors (400), not found (404), conflict (409).
-
-**Done when:** an invalid body returns a 400 ProblemDetail listing the field errors.
+**Done when:** an invalid body returns a 400 ProblemDetail listing the field errors; an invalid timezone is rejected.
 
 ---
 
-## Phase 2 — Calorie logging (first usable feature)
+## Phase 2 — Backend features
 
-### [ ] BE-04 · Food entries CRUD (M)
-- `V2__food_entries.sql`, `FoodEntry` entity, repository, service, controller (ARCHITECTURE §5).
-- `GET /api/food-entries?date=2026-11-26` uses the **user's timezone** to compute the `[start, end)` UTC range.
-- Users can only see and modify their own entries: return 404, not 403, for other users' ids.
+### [ ] BE-04 · Food entries CRUD
+- `V2__food_entries.sql` **with the snapshot columns** from ARCHITECTURE §4 (`source`, `external_food_id`, `serving_desc`, `servings`), so BE-11 needs no extra migration.
+- `GET /api/food-entries?date=` uses the **user's timezone** for the `[start, end)` UTC range.
+- Other users' ids → 404, not 403.
 
-**Done when:** you have tests for create/list-by-date/update/delete, plus a timezone test: an entry at 23:30 local time is listed under the local date.
+**Done when:** tests for create/list/update/delete, plus a timezone test (23:30 local time is listed under the local date).
 
-### [ ] MO-01 · App shell: routing, API client, auth screens (L)
-- `npx expo install expo-router expo-secure-store @tanstack/react-query` and move to Expo Router (`src/app/`). Delete `App.jsx` and point `main` to `expo-router/entry`.
-- Routes: `(auth)/login`, `(auth)/register`, `(tabs)/index` (Today), `(tabs)/food`, `(tabs)/activity`, `(tabs)/settings`.
-- `src/api/client.js`: a fetch wrapper that injects the token, sets the base URL from `EXPO_PUBLIC_API_URL`, and logs out on 401.
-- `src/features/auth/`: an auth context that keeps the token in SecureStore and redirects to login when no token is stored.
+### [ ] BE-05 · Activities + manual entry + activity types
+- `V3__activities.sql` (`activities` + `daily_metrics`, with `UNIQUE (user_id, source, external_id)`).
+- `ActivityType` enum with the full list (ARCHITECTURE §4) and display names; `GET /api/activity-types`.
+- `GET /api/activities?from&to`, `POST /api/activities` (source=MANUAL).
 
-**Done when:** you can register in the app, kill it, reopen it, and still be logged in. Logout works.
-**Architect notes:** the iOS simulator can reach `http://localhost:8080`. A physical phone needs your Mac's LAN IP.
+**Done when:** tests pass; the activity-types endpoint feeds a picker.
 
-### [ ] MO-02 · Food log screen (M)
-- The Food tab lists today's entries grouped by meal, shows a total vs. goal, and has a date switcher.
-- An "Add food" form with name, calories, meal type, and optional macros. Edit and delete (swipe or long-press).
-- Use TanStack Query: `useQuery(['food', date])`, then invalidate after each mutation.
-
-**Done when:** you can log your real meals for a day comfortably.
-
----
-
-## Phase 3 — Activities & dashboard
-
-### [ ] BE-05 · Activities + manual entry (M)
-- `V3__activities.sql` (`activities` + `daily_metrics`, including the unique constraint), entities, `GET /api/activities?from&to`, `POST /api/activities` (source=MANUAL).
-
-**Done when:** tests pass, and the unique constraint is in the migration.
-
-### [ ] BE-06 · Dashboard endpoint (M)
+### [ ] BE-06 · Dashboard endpoint
 - `GET /api/dashboard?date=` → caloriesIn, activeCaloriesOut, net, goal, steps, activities[].
-- Implement the **cross-source dedupe** rule from ARCHITECTURE §7 here, in one well-tested method.
 
-**Done when:** you have unit tests for the dedupe (same type, start within 2 min → one entry, Strava wins).
+**Done when:** a test with food plus activities on the same local day returns the right totals.
 
-### [ ] MO-03 · Today + Activity screens (M)
-- Today: a calories in/out ring or bar, steps, and a list of today's activities.
-- Activity tab: a history list with a source badge (Manual/Apple/Strava) and an add-manual form.
+### [ ] BE-11 · Food database search (FatSecret)
+- Sign up for the FatSecret Platform API (free basic tier; note the attribution requirement). Keys go in `.env`, never in code.
+- `nutrition`: a `FoodCatalog` interface + `FoodSearchService` + `FoodSearchController` (`/api/foods/search`, `/api/foods/{externalId}`).
+- `integration/fatsecret`: `FatSecretClient implements FoodCatalog`: OAuth2 client-credentials token (cached until expiry), `RestClient`, mapping to our DTOs.
+- Caffeine cache on search (TTL 24h).
+
+**Done when:** searching "paneer tikka" or "chicken biryani" in Swagger returns foods with servings; a repeated search doesn't call FatSecret again (check the log); a test with a mocked `FoodCatalog` covers the controller.
+**Architect notes:** the provider is behind an interface; nothing outside `integration/fatsecret` imports FatSecret classes.
+
+### [ ] BE-12 · Exercise library (wger import)
+- `V4__exercises.sql`; `Exercise` entity; `GET /api/exercises?q=&category=`; `POST /api/exercises` (custom, owned by the user).
+- `WgerImporter`: on startup, if the table has no global exercises, fetch the English exercises from the wger public API and insert them (idempotent by `external_id`). Map wger categories to ours.
+
+**Done when:** after the first start the library has a few hundred exercises; a restart doesn't duplicate them; a search for "bench" finds bench press.
+
+### [ ] BE-13 · Strength workouts
+- `V5__workouts.sql` (`workout_sessions`, `workout_exercises`, `exercise_sets`, cascading deletes).
+- `POST /api/workouts`: the whole session in one request and one transaction. Creates an `Activity(type=STRENGTH)` or links to `activityId` if given.
+- `GET /api/workouts?from&to`, `GET/PUT/DELETE /api/workouts/{id}`.
+
+**Done when:** saving a session with 3 exercises × 3 sets returns it fully; an invalid set (reps 0) rejects the **whole** request (nothing saved); deleting a session removes its sets.
+
+---
+
+## Phase 3 — Mobile app
+
+### [ ] MO-01 · App shell: routing, API client, auth screens
+- `npx expo install expo-router expo-secure-store @tanstack/react-query`; move to Expo Router (`src/app/`), delete `App.jsx`, set `main` to `expo-router/entry`.
+- Routes: `(auth)/login`, `(auth)/register`, `(tabs)/index` (Today), `(tabs)/food`, `(tabs)/workouts`, `(tabs)/activity`, `(tabs)/settings`.
+- `src/api/client.js`: injects the token, base URL from `EXPO_PUBLIC_API_URL` (`http://localhost:8082`), logs out on 401.
+- Auth context with the token in SecureStore.
+
+**Done when:** register in the app, kill it, reopen it, still logged in. Logout works.
+
+### [ ] MO-02 · Food log screen
+- Today's entries grouped by meal, total vs. goal, date switcher, manual "Add food" form, edit/delete.
+
+**Done when:** you can log a day of real meals comfortably.
+
+### [ ] MO-07 · Food search UI
+- Search box (debounced 300 ms) → results → pick serving and quantity → preview totals → save.
+- "Recent foods" list for one-tap re-logging; fall back to manual entry when nothing is found.
+- Show the FatSecret attribution the terms require.
+
+**Done when:** search for a dish, log 1.5 servings, and the totals are right.
+
+### [ ] MO-03 · Today + Activity screens
+- Today: calories in/out, steps, today's activities and workouts.
+- Activity tab: history with source badges (Manual / Apple / Strava); add a manual activity with the type picker.
+
+### [ ] MO-08 · Strength logging UI
+- Start workout → add exercises (search the library, or create a custom one) → add sets quickly (reps × weight, "copy last set") → Finish → one `POST /api/workouts`.
+- Keep the in-progress workout in local state, so a dropped connection doesn't lose sets.
+- Workout history and detail screen.
+
+**Done when:** you log a real gym session with 4+ exercises without frustration.
 
 ---
 
 ## Phase 4 — Apple Health
 
-### [ ] MO-04 · Dev build + HealthKit permissions (M)
-- `npx expo install @kingstinct/react-native-healthkit expo-dev-client`, then add the config plugin in `app.json` with usage descriptions.
-- `npx expo run:ios` (local build). From here on you use the dev build, not Expo Go.
-- Settings screen has a "Connect Apple Health" button that requests read access to workouts, steps, and active energy.
+### [ ] MO-04 · Dev build + HealthKit permissions
+- `npx expo install @kingstinct/react-native-healthkit expo-dev-client`; config plugin + usage descriptions in `app.json`; `npx expo run:ios`.
+- Settings → "Connect Apple Health" requests read access to workouts, steps, active energy.
 
-**Done when:** the permission sheet appears, and after you grant access, `src/health/` can log the last 5 workouts.
-**Architect notes:** iOS never tells you whether *read* access was denied. Design the UI to say "no data found", not "permission denied". The simulator has no workouts, so add sample data in the Health app or test on your phone.
+**Done when:** the permission sheet appears and `src/health/` can log the last 5 workouts.
+**Architect notes:** iOS never says whether *read* access was denied, so the UI says "no data found", not "permission denied". Prepare beforehand: simulator runtime installed, Apple ID signed in to Xcode.
 
-### [ ] BE-07 · HealthKit sync endpoint (M)
-- `POST /api/sync/healthkit` with `{ workouts: [...], deletedWorkoutIds: [...], dailyMetrics: [...] }`.
-- Upsert by `(user, APPLE_HEALTH, external_id = HK UUID)`. Use `INSERT ... ON CONFLICT` in a native query, or find-then-save inside the transaction.
-- Cap the batch size (for example 500) and validate the input.
+### [ ] BE-07 · HealthKit sync endpoint
+- `POST /api/sync/healthkit` with `{ workouts: [...], dailyMetrics: [...] }`; upsert by `(user, APPLE_HEALTH, external_id)`; cap the batch at 500.
 
-**Done when:** posting the same payload twice produces no duplicates (test it).
+**Done when:** posting the same payload twice creates no duplicates (tested).
 
-### [ ] MO-05 · HealthKit sync engine (L)
-- `src/health/sync.js`: an anchored workout query that sends new and deleted workouts, plus 7-day daily statistics for steps and active energy. Save the anchor **only after** a 2xx response.
-- Trigger the sync on app start, on `AppState` → active, and from pull-to-refresh on Today.
-- Map HK activity types to our `RUN|RIDE|WALK|SWIM|STRENGTH|OTHER`.
+### [ ] MO-05 · HealthKit sync (MVP: last 7 days)
+- `src/health/sync.js`: workouts + daily steps/active energy for the last 7 days → `POST /api/sync/healthkit`. Map HK workout types to our `ActivityType`.
+- Trigger on app start, on foreground, and on pull-to-refresh.
 
-**Done when:** a new workout recorded on the Watch shows up in FitG after you reopen the app, and deleting it in Health removes it.
+**Done when:** a workout recorded on the Watch appears in FitG after reopening the app.
 
 ---
 
 ## Phase 5 — Strava
 
-### [ ] BE-08 · Strava OAuth connect (L)
-- Register an app at strava.com/settings/api. Set the callback domain to your `PUBLIC_BASE_URL` host.
-- `V4__strava_connections.sql`, entity with an encrypted-token `AttributeConverter`.
-- `GET /authorize-url` (signed `state`), `GET /callback` (verify state → exchange code via `RestClient` → save → redirect to `fitg://strava?status=ok|error`), `DELETE` (call Strava deauthorize, delete the row).
-- `StravaTokenService.getValidAccessToken(userId)` refreshes when the token has under 5 minutes left.
+### [ ] BE-08 · Strava OAuth connect + token encryption
+- Register an app at strava.com/settings/api.
+- `V6__strava_connections.sql`; tokens encrypted with an AES-GCM `AttributeConverter` (key from `TOKEN_ENCRYPTION_KEY`).
+- `GET /authorize-url` (signed `state`), `GET /callback` (public), `DELETE` (deauthorize); `StravaTokenService` refreshes tokens with under 5 minutes left.
 
-**Done when:** you have a full connect from the app (MO-06) and the tokens are stored encrypted (check the DB).
-**Architect notes:** never send tokens to the mobile app. Check the callback's `scope` param, because the user can untick `activity:read_all`.
+**Done when:** connect works from the app (MO-06) and the tokens in the database are unreadable ciphertext.
+**Architect notes:** tokens never go to the mobile app; check the granted `scope` in the callback.
 
-### [ ] MO-06 · Connect Strava in the app (S)
-- Settings has a "Connect Strava" button: fetch the authorize URL, call `WebBrowser.openAuthSessionAsync(url, 'fitg://strava')`, then refetch the connection status.
-- Show the connected state with a Disconnect button.
+### [ ] BE-09 · Strava import + "Sync now"
+- Backfill the last 30 days after connecting (`@Async`, paged); `POST /api/integrations/strava/sync` imports since `last_synced_at`. Upsert `Activity(source=STRAVA)`.
 
-### [ ] BE-09 · Strava import (backfill) (M)
-- After connecting, run `@Async` import of `GET /athlete/activities?after=<30 days ago>` with paging. Map to `Activity(source=STRAVA)` and upsert.
-- Map `sport_type` to our types. Use `calories` if present (needs the detail endpoint), otherwise `kilojoules` for rides.
+**Done when:** your last 30 days of Strava activities appear; "Sync now" picks up a new one.
 
-**Done when:** your last 30 days of Strava activities appear in the Activity tab.
-
-### [ ] BE-10 · Strava webhooks (M)
-- `GET /api/webhooks/strava` echoes `hub.challenge` if `hub.verify_token` matches.
-- `POST`: return 200 immediately, process `@Async` (create/update → fetch + upsert, delete → remove, deauthorize → delete the connection).
-- Run `cloudflared tunnel --url http://localhost:8080` (or ngrok) and create the subscription with Strava's `push_subscriptions` API (document the curl in the README).
-
-**Done when:** a new activity recorded in Strava appears in FitG within about a minute, without opening the app.
+### [ ] MO-06 · Connect Strava in the app
+- Settings: Connect (`WebBrowser.openAuthSessionAsync`), connected state, "Sync now", Disconnect.
 
 ---
 
-## Phase 6 — Hardening (pick what you need)
+## Phase 6 — Ship it
 
-- [ ] **HARD-01** Integration tests for the Strava client with a mocked server (`MockRestServiceServer` or WireMock).
-- [ ] **HARD-02** Dockerfile for the backend, deployed somewhere cheap (Fly.io / Railway / Render), with managed Postgres and real secrets.
-- [ ] **HARD-03** EAS build to TestFlight so the app is on your phone without a cable.
-- [ ] **HARD-04** Food search through the Open Food Facts API, plus a "recent foods" quick-add.
-- [ ] **HARD-05** Weekly trends chart (calories in/out over 7 or 30 days).
+### [ ] OPS-01 · CI pipeline
+- `.github/workflows/backend.yml`: on push and PR, set up JDK 21, run `./gradlew test` (Testcontainers works on GitHub's Ubuntu runners). Add the status badge to the README.
+
+### [ ] OPS-02 · Deploy the backend
+- Dockerfile (or `./gradlew bootBuildImage`), deploy to Render / Railway / Fly.io with managed Postgres; secrets as environment variables; Swagger off in the `prod` profile.
+
+**Done when:** the app on your phone works against the deployed URL.
+
+### [ ] DOC-01 · Interview-ready docs
+- README: what it does, screenshots, architecture diagram, how to run, CI badge.
+- `docs/adr/`: 4–6 short Architecture Decision Records (context → decision → consequences), e.g. stateless JWT via the resource server, HealthKit push model, food snapshots behind a port, hubs instead of per-brand integrations, package-by-feature, atomic workout saves.
+
+---
+
+## v1.1 backlog (after the 10 days)
+- [ ] **BE-10** Strava webhooks (needs a public URL)
+- [ ] HealthKit anchored sync (send only changes, handle deletions)
+- [ ] Cross-source dedupe on the dashboard (Watch run also on Strava → show once)
+- [ ] Barcode scanning via Open Food Facts
+- [ ] Weekly trends charts; strength progress per exercise (estimated 1RM)
+- [ ] Strava client integration tests (`MockRestServiceServer` / WireMock)
+- [ ] EAS build to TestFlight
