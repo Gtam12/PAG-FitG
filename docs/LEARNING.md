@@ -85,3 +85,58 @@ Records have no setters. To update: read fields from the request record → call
 ### JPA dirty checking
 Inside `@Transactional`, a loaded entity is *managed*. At commit Hibernate compares it to a snapshot and issues an `UPDATE` with the changed columns, so no `save()` is needed. Without the transaction, the entity is detached and setter changes are lost. **`readOnly = true` also disables it**: Hibernate skips the flush, so the response (built from the in-memory object) looks right but nothing is saved. Test writes with "PATCH, then GET".
 → `UserService.updateMe`
+
+---
+
+## Day 3 · 2026-11-29 (BE-04)
+
+### Never edit an applied migration
+Flyway stores a checksum per applied file; editing one fails startup with "checksum mismatch". The database already ran it, so changes go **forward** as new migrations. Use `V2_1__…` to slot a fix between V2 and V3. Nuance: a migration that exists only on your laptop can be edited if you reset your local DB.
+→ `V2_1__food_entries_user_eaten_idx.sql`
+
+### Composite index column order
+For "WHERE user_id = ? AND eaten_at BETWEEN ? AND ?": equality column first, range column second → `(user_id, eaten_at)`. Postgres does **not** auto-index foreign keys (MySQL does); this index covers the FK too, so cascade deletes stay fast.
+
+### Snapshot columns (denormalising on purpose)
+A food log copies name and calories at log time instead of referencing a foods table, so history never changes when the provider updates a food and old entries don't need the provider to be reachable. The cost is duplicated data.
+
+### Entity checks happen at startup, not compile time
+A missing `@Id` (forgot `extends BaseEntity`) compiles fine and fails when Hibernate starts. `ddl-auto: validate` compares every entity to the real table and refuses to start on a mismatch, so after any entity change, restart and read the console. Spring's naming strategy only splits a capital that's followed by a lowercase letter: `eatenAt` → `eaten_at`, but `carbsG` → `carbsg`, so name those columns explicitly.
+→ `nutrition/model/FoodEntry`
+
+### `@Enumerated(EnumType.STRING)`, never ORDINAL
+ORDINAL stores the position (0, 1, 2…); inserting a new constant in the middle silently relabels existing rows. STRING stores the name and matches the CHECK constraint.
+
+### Plain `UUID userId` vs. `@ManyToOne`
+The service always has the id from the token and never navigates entry → user. A plain id avoids proxies, lazy-loading and N+1 queries, and keeps feature packages decoupled. The DB still enforces the FK and cascade.
+
+### CHECK constraint vs. Postgres ENUM; numeric vs. float
+CHECK constraints can be dropped and recreated in a later migration; native enums can add values but never remove them. `numeric` is exact decimal (`BigDecimal` in Java); `float` can't represent 0.1 exactly.
+
+### The user's "day" → a UTC range
+Store `Instant`s (UTC); convert the *question*, not the data. `date.atStartOfDay(zone)` to `date.plusDays(1).atStartOfDay(zone)` gives a half-open `[from, to)` range that hits the `(user_id, eaten_at)` index. Use `atStartOfDay`, not `atTime(0,0)` or `+24h`: DST days are 23 or 25 hours, and in some zones midnight doesn't exist on the changeover day.
+→ `FoodEntryService.listForDay`
+
+### Features talk through services, not each other's repositories
+`nutrition` asks `UserService.zoneOf(userId)` instead of reading `UserRepository`. The user module can change how it stores data without breaking nutrition.
+
+### Someone else's resource → 404, not 403
+`findByIdAndUserId(id, sub)` makes "doesn't exist" and "not yours" look the same. A 403 would confirm that the id exists, which leaks information.
+→ `FoodEntryService.update/delete`
+
+### PUT vs. PATCH in practice
+PUT (food entries) sets every field, including nulls, which clears them. PATCH (profile) skips nulls. One `applyFields` helper keeps create and update consistent.
+
+### `@PathVariable` vs. `@RequestParam`
+`/{id}` identifies one resource (path); `?date=` filters a collection (query). `@PutMapping("/id")` is a literal path, and Swagger will happily call the wrong URL, so tests must use the real contract.
+
+### Parse, then validate
+Spring runs JSON → record (Jackson), then `@Valid`. A missing field reaches validation (`MethodArgumentNotValidException`, field errors); an invalid enum value fails earlier in Jackson (`HttpMessageNotReadableException`). Override `handleHttpMessageNotReadable` and inspect the cause (`tools.jackson...InvalidFormatException`, which is Jackson 3) to give the same `errors` shape.
+→ `GlobalExceptionHandler`
+
+### Controls and break-it checks in tests
+An "empty list" or "unchanged" assertion needs a control (the owner *does* see it), or it passes for the wrong reason. Send a *different* value in the forbidden write so the control can actually fail. Prove a test works by breaking the code (`ZoneOffset.UTC`) and watching it go red. Pick test data on the boundary: 19:00Z = 00:30 IST the next day, so a UTC-day bug fails.
+→ `FoodEntryControllerTest`
+
+### Test helpers: rule of three
+A third copy means extract it: `TestAuth.registerAndGetToken/bearer`. Split "act" helpers (`postEntry` → `ResultActions`) from "arrange" helpers (`createEntry` → asserts 201, returns the id).

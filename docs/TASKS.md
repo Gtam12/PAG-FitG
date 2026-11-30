@@ -56,7 +56,7 @@ Docker Desktop, Postgres via `compose.yaml` (host port **5433**), backend on **8
 
 ## Phase 2 — Backend features
 
-### [ ] BE-04 · Food entries CRUD
+### [x] BE-04 · Food entries CRUD
 - `V2__food_entries.sql` **with the snapshot columns** from ARCHITECTURE §4 (`source`, `external_food_id`, `serving_desc`, `servings`), so BE-11 needs no extra migration.
 - `GET /api/food-entries?date=` uses the **user's timezone** for the `[start, end)` UTC range.
 - Other users' ids → 404, not 403.
