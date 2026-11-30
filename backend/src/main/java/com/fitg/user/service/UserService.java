@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.ZoneId;
 import java.util.UUID;
 
 @Service
@@ -41,6 +42,11 @@ public class UserService {
          }
          return UserResponse.from(user);
      }
+
+    @Transactional(readOnly = true)
+    public ZoneId zoneOf(UUID id) {
+        return userRepository.findById(id).map(u -> ZoneId.of(u.getTimezone())).orElseThrow(UserNotFoundException::new);
+    }
 
 
 
