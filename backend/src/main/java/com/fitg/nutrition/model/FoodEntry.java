@@ -46,5 +46,4 @@ public class FoodEntry extends BaseEntity {
         this.calories = calories;
     }
 
-
 }

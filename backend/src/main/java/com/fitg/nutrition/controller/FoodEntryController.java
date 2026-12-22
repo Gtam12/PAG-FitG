@@ -5,7 +5,7 @@ import com.fitg.nutrition.dto.FoodEntryResponse;
 import com.fitg.nutrition.service.FoodEntryService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -17,11 +17,11 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/food-entries")
+@RequiredArgsConstructor
 @Tag(name = "Food entries")
 public class FoodEntryController {
 
-    @Autowired
-    private FoodEntryService service;
+    private final FoodEntryService service;
 
     @GetMapping
     public List<FoodEntryResponse> getFoodEntries(@RequestParam(required = false)LocalDate date,@AuthenticationPrincipal Jwt jwt){

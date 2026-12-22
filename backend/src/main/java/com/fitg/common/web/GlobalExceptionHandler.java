@@ -1,6 +1,8 @@
 package com.fitg.common.web;
 
 
+import com.fitg.activity.exception.ActivityNotFoundException;
+import com.fitg.activity.exception.InvalidDateRangeException;
 import com.fitg.auth.exception.EmailAlreadyUsedException;
 import com.fitg.auth.exception.InvalidCredentialsException;
 import com.fitg.nutrition.exception.FoodEntryNotFoundException;
@@ -78,6 +80,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(FoodEntryNotFoundException.class)
     ProblemDetail handleFoodEntryNotFound(FoodEntryNotFoundException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(ActivityNotFoundException.class)
+    ProblemDetail handleActivityNotFound(ActivityNotFoundException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(InvalidDateRangeException.class)
+    ProblemDetail handleInvalidDateRange(InvalidDateRangeException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
 }

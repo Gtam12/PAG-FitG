@@ -75,10 +75,7 @@ com.fitg
 │                            ExerciseService, WorkoutService, controllers  (strength logging)
 ├── dashboard/               DashboardService, DashboardController (read-only aggregation)
 └── integration/
-    ├── fatsecret/           FatSecretClient implements FoodCatalog (OAuth2 client-credentials, mapping)
-    ├── wger/                WgerImporter (one-time exercise library import)
-    ├── healthkit/           HealthKitSyncController, HealthKitSyncService, DTOs
-    └── strava/              StravaOAuthController, StravaClient, StravaTokenService,
+AcStravaOAuthController, StravaClient, StravaTokenService,
                              StravaImportService, StravaConnection
 ```
 Inside each feature, the code may be split into `controller/ service/ repository/ model/ dto/` sub-packages.

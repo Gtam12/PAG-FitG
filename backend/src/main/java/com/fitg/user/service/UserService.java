@@ -6,8 +6,6 @@ import com.fitg.user.exception.UserNotFoundException;
 import com.fitg.user.model.UserEntity;
 import com.fitg.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
-import org.apache.catalina.User;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,8 +16,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class UserService {
 
-    @Autowired
-     private UserRepository userRepository;
+     private final UserRepository userRepository;
 
 
      @Transactional(readOnly = true)
