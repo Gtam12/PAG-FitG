@@ -7,7 +7,7 @@ import com.fitg.nutrition.exception.FoodEntryNotFoundException;
 import com.fitg.nutrition.model.FoodEntry;
 import com.fitg.nutrition.repository.FoodEntryRepository;
 import com.fitg.user.service.UserService;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,17 +19,15 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 
+@RequiredArgsConstructor
 @Service
 public class FoodEntryService {
 
-    @Autowired
-    private FoodEntryRepository foodEntryRepository;
+    private final FoodEntryRepository foodEntryRepository;
 
-    @Autowired
-    private UserService userService;
+    private final UserService userService;
 
-    @Autowired
-    private Clock clock;
+    private final Clock clock;
 
 
     @Transactional(readOnly = true)
